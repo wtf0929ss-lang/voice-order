@@ -21,6 +21,9 @@
     right: '對嗎？',
     which: '請問要哪一種呢？',
     noSuch: '不好意思，沒有這個編號。',
+    notSold: '不好意思，我們沒有賣這一樣。',
+    notOnMenu: '不好意思，菜單上沒有這一樣，請再說一次。',
+    lookMenu: '請看圖片上的餐點。',
     askClear: '餐點要全部取消嗎？',
     cleared: '全部取消了。',
     kept: '好的，沒有更改。',
@@ -45,13 +48,14 @@
     notInCart: (d) => `您沒有點${d.name}。`,
     tooMany: (d) => `${d.name}最多只能點${num.toChinese(MAX_QTY)}${d.unit}。`,
     onlyHave: (d) => `${d.name}沒有點那麼多。`,
+    only: (d) => `我們有${d.name}，要嗎？`,
     total: (n) => `總共${money(n)}元。`,
     /* 需要預先產生音檔的全部句子 */
     all(menu) {
       const out = Object.values(FIXED);
       menu.forEach((d) => {
         for (let q = 1; q <= MAX_QTY; q++) out.push(P.item(d, q), P.changed(d, q));
-        out.push(P.removed(d), P.name(d), P.askQty(d), P.askQtyAgain(d), P.notAdded(d), P.notInCart(d), P.tooMany(d), P.onlyHave(d));
+        out.push(P.removed(d), P.name(d), P.askQty(d), P.askQtyAgain(d), P.notAdded(d), P.notInCart(d), P.tooMany(d), P.onlyHave(d), P.only(d));
       });
       for (let n = 30; n <= MAX_TOTAL_CLIP; n += 5) out.push(P.total(n));
       return [...new Set(out)];

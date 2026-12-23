@@ -25,6 +25,17 @@ assert.strictEqual(it({ transcript: '十號餐', alternatives: ['四號餐'] }).
 assert.strictEqual(it({ transcript: '十號餐', alternatives: ['四號餐', '一號餐'] }).status, 'unknown');
 
 assert.strictEqual(it({ transcript: '四份雞腿飯', alternatives: ['十份雞腿飯'] }).status, 'confirm');
+// 菜單外餐點：不因其他候選而改成菜單上的餐點；反過來有疑慮時要先確認
+assert.strictEqual(it({ transcript: '奶茶一杯', alternatives: ['紅茶一杯'] }).status, 'unlisted');
+assert.strictEqual(it({ transcript: '紅茶一杯', alternatives: ['奶茶一杯'] }).status, 'confirm');
+assert.strictEqual(it({ transcript: '雞堆飯一份', alternatives: ['雞腿飯一份'] }).status, 'confirm');
+assert.strictEqual(it({ transcript: '雞堆飯一份' }).status, 'unlisted');
+// 清單上的每一項都不得變成可執行或待確認的動作
+const p0 = createParser(MENU);
+MENU.unlisted.forEach((n) => ['', '我要', '一份', '兩杯'].forEach((q) => { const r = p0(n + q); assert(r.status === 'unlisted' && !r.ops.length, `${n + q} → ${r.status}`); }));
+// 菜單新增同名餐點後，以菜單為準
+const M2 = [...MENU, { code: 7, name: '奶茶', price: 40, unit: '杯' }]; M2.groups = MENU.groups; M2.unlisted = MENU.unlisted;
+assert.strictEqual(createParser(M2)('奶茶一杯').ops[0].code, 7);
 
 const c = createCart(MENU);
 c.apply([{ action: 'ADD', code: 1, qty: 2 }, { action: 'ADD', code: 6, qty: 1 }]);

@@ -14,7 +14,7 @@
 (function (root) {
   const need = (k, f) => (root.VO && root.VO[k]) || require(f);
   const num = need('zhNumber', './zh-number.js');
-  const { createInterpreter, normalize, NEAR_REASON } = need('parser', './parser.js');
+  const { createInterpreter, normalize, NEAR_REASONS } = need('parser', './parser.js');
   const P = need('phrases', './phrases.js');
   const defaults = need('config', './config.js');
 
@@ -71,6 +71,21 @@
         show: '請問要哪一種？', outcome: '詢問是哪一種',
         replies: codes.length <= 4 ? codes.map((c) => ({ label: dish(c).name, text: dish(c).name })) : [],
         flash: codes.length <= 4 ? codes.map((c) => ({ code: c, kind: 'asking' })) : [], ...meta });
+    }
+    /* 說了類別，而且菜單上只有一種：先說明有什麼，不當成顧客已經點了 */
+    function askOnly(code, qty, meta = {}) {
+      const d = dish(code);
+      ctx = { type: 'confirm', ops: [{ action: 'ADD', code, qty: qty || 1, given: Boolean(qty) }], checkout: false };
+      return turn([P.only(d)], { show: `我們有${d.name}，要嗎？`, replies: [{ label: '要', text: '要' }, { label: '不要', text: '不要' }], flash: [{ code, kind: 'asking' }], outcome: '只說了類別，詢問是否要這一種', ...meta });
+    }
+    /* 菜單上沒有的餐點：告知，不加入也不推薦其他餐點；原本還沒回答的問題繼續問 */
+    function notListed(r) {
+      const meta = { reason: r.reasons.join('；'), sure: r.sure };
+      if (!r.sure) return { ...failed('unlisted', meta.reason, { say: [F.notOnMenu], show: `菜單上沒有「${r.item}」，請再說一次` }), sure: false };
+      fails = 0;
+      const again = pendingQuestion();
+      return turn([F.notSold, ...(again.say.length ? again.say : [F.lookMenu])], {
+        show: `我們沒有賣「${r.item}」。${again.show || '請看圖片上的餐點'}`, replies: again.replies, flash: again.flash, status: 'unlisted', outcome: '告知沒有賣，沒有加入', ...meta });
     }
     function askMore(before, show, meta = {}) {
       ctx = { type: 'more' };
@@ -141,11 +156,15 @@
       const meta = { status: r.status, parsed: describe(r.ops, r.checkout), reason: r.reasons.join('；') };
       if (r.intent === 'clear') return askClear({ ...meta, parsed: '全部取消' });
       if (r.intent === 'checkout') return review([], { ...meta, parsed: '點好了' });
-      if (r.status === 'choose') return askWhich(r.codes, r.qty, meta);
+      if (r.status === 'unlisted') return notListed(r);
+      if (r.status === 'choose') return r.codes.length === 1 ? askOnly(r.codes[0], r.qty, meta) : askWhich(r.codes, r.qty, meta);
       if (r.status === 'unknown') {
         if (r.suggest) {
           const s = interpret({ transcript: r.suggest });
-          if (s.intent === 'edit') return askConfirm(s.ops, s.checkout, { ...meta, outcome: '編號不存在，詢問是否為相近編號' });
+          if (s.intent === 'edit') {
+            const t = askConfirm(s.ops, s.checkout, { ...meta, outcome: '編號不存在，詢問是否為同音的編號' });
+            return { ...t, say: [F.noSuch, ...t.say], show: `沒有 ${r.unknownCode} 號餐。${t.show}` };
+          }
         }
         return failed('unknown', meta.reason, { say: [F.noSuch], show: '沒有這個編號，請說一號到六號，或餐點名稱' });
       }
@@ -153,7 +172,7 @@
         const missing = cfg.askQuantity && r.ops.some((o) => o.action === 'ADD' && !o.given);
         const single = r.ops.length === 1;
         // 「雞腿」這種簡稱且沒說數量：問「雞腿飯，要幾份？」本身就會讓顧客確認餐點
-        const nearOnly = r.reasons.every((x) => x === NEAR_REASON);
+        const nearOnly = r.reasons.every((x) => NEAR_REASONS.includes(x));
         if (missing && single && (r.status === 'ok' || nearOnly)) return askQty(r.ops[0], r.checkout, meta);
         if (missing && !single) return askConfirm(r.ops.map((o) => ({ ...o, given: true })), r.checkout, { ...meta, status: 'confirm', reason: [...r.reasons, '有餐點沒說數量，先以一份詢問'].join('；') });
         if (r.status === 'confirm') return askConfirm(r.ops, r.checkout, meta);
@@ -192,6 +211,7 @@
       }
       // 「兩份，再一杯紅茶」「要兩份」：把問題裡的餐點補回去再理解一次
       const alone = interpret(input);
+      if (alone.status === 'unlisted') return notListed(alone);
       const together = interpret({ ...input, transcript: `${code}號餐${input.transcript}`, alternatives: [] });
       if (alone.status !== 'ok' && ['ok', 'confirm'].includes(together.status) && together.ops.some((o) => o.code === code && o.given)) return command(together);
       if (alone.intent === 'edit' && alone.ops.length === 1 && alone.ops[0].code === code && !alone.ops[0].given) return askQty(alone.ops[0], checkout); // 只重複說「雞腿飯」
@@ -209,7 +229,8 @@
       const rest = normalize(input.transcript).replace(NO, '').replace(/^[了啊喔,,、.。]+/, '');
       if (!/[\u4e00-\u9fff\d]{2,}/.test(rest)) return null;
       const r = interpret({ ...input, transcript: rest, alternatives: [] });
-      const usable = r.intent === 'edit' || r.status === 'choose';
+      if (r.status === 'unlisted') ctx = { type: 'open' }; // 原本的已被否定，不再追問
+      const usable = r.intent === 'edit' || r.status === 'choose' || (r.status === 'unlisted' && r.sure);
       return usable ? command(r) : null;
     }
 
@@ -235,7 +256,7 @@
           return turn([F.retry], { show: '不好意思，那請您再說一次', replies: doneReply(), parsed: '不對', outcome: '顧客回答不對，沒有加入' });
         }
         const r = interpret(input);
-        if (c.type === 'confirm' && (r.intent === 'edit' || r.status === 'choose')) return command(r);
+        if (c.type === 'confirm' && (r.intent === 'edit' || ['choose', 'unlisted'].includes(r.status))) return command(r);
         return failed('unclear', '沒有聽到對或不對');
       }
 
@@ -304,7 +325,7 @@
         const r = interpret({ transcript: ctx.type === 'qty' ? `${ctx.code}號餐${text}` : text });
         if (['clear', 'checkout'].includes(r.intent)) return w.complete;
         if (r.intent === 'edit') return r.ops.every((o) => o.given || o.action === 'REMOVE') ? w.complete : w.noQuantity;
-        if (r.status === 'choose' || r.status === 'unknown') return w.noQuantity;
+        if (['choose', 'unknown', 'unlisted'].includes(r.status)) return w.noQuantity;
         return w.partial; // 還聽不懂，可能只說了一半，多等一下
       },
     };

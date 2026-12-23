@@ -10,7 +10,7 @@ header{background:#111;color:#fff;padding:18px 24px;display:flex;flex-wrap:wrap;
 main{padding:20px 24px 60px;max-width:1500px;margin:auto}h2{font-size:22px;margin:32px 0 8px}p{margin:4px 0 10px;max-width:46em}
 button,input,select{font:inherit;padding:9px 14px;border:2px solid #111;border-radius:8px;background:#fff;color:#111}button{cursor:pointer;font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.row label{display:grid;gap:2px;font-size:14px}
-#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));background:#ffcf33;padding:8px}#stats div{padding:10px 12px}#stats b{display:block;font-size:30px;line-height:1.15}#stats span{font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));background:#ffcf33;padding:8px}.figs div{padding:10px 12px}.figs b{display:block;font-size:30px;line-height:1.15}.figs span{font-size:14px}.plainfigs{background:#f1f1ee}h3{font-size:18px;margin:22px 0 6px}table.small{width:auto}table.small td,table.small th{padding-right:32px;font-size:16px}details{margin:10px 0}summary{cursor:pointer;font-weight:700}details li{margin:4px 0;max-width:52em}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #bbb;vertical-align:top}th{white-space:nowrap;border-bottom:2px solid #111}
 td.t{font-size:17px;font-weight:700;min-width:9em}.mark{display:flex;gap:4px}.mark button{padding:4px 9px;border-width:1px;white-space:nowrap}.mark button[aria-pressed=true]{background:#111;color:#fff}
 .bad{color:#b80f1f;font-weight:700}.good{color:#00603a;font-weight:700}pre{white-space:pre-wrap;background:#f1f1ee;padding:12px;margin:8px 0}
@@ -36,19 +36,36 @@ td.t{font-size:17px;font-weight:700;min-width:9em}.mark{display:flex;gap:4px}.ma
 <h2>統計</h2>
 <div class="row" style="margin-bottom:10px"><label>依環境噪音篩選<select id="fNoise"><option value="">全部</option><option>安靜</option><option>一般</option><option>吵雜</option></select></label>
 <label>依口音篩選<select id="fAccent"><option value="">全部</option><option>標準國語</option><option>台灣國語</option><option>客家口音</option><option>外省口音</option><option>其他</option></select></label></div>
-<div id="stats"></div>
-<p>「判讀正確率」只計算您在下方標記過的紀錄。打字、快速回答按鈕、沒有說話的紀錄都不計入。</p>
+<h3>真人語音辨識</h3>
+<div id="stats" class="figs"></div>
+<p>只計算用麥克風說出、而且有辨識到文字的句子，百分比的分母是「真人語音句數」。「辨識失敗」是聽到了但看不懂。「判讀正確率」只計算您在下方標記過的句子。</p>
+<h3>點餐時間</h3>
+<div class="scroll"><table class="small"><thead><tr><th>點餐方式</th><th>訂單數</th><th>平均時間</th><th>計入平均的訂單</th></tr></thead><tbody id="orderStats"></tbody></table></div>
+<details><summary>點餐方式與時間怎麼算</summary><ul>
+<li><b>真人語音</b>：餐點全部用麥克風說出來。只按「點好了」「這樣就好」「停止語音」「回去修改」「送出」仍算真人語音。</li>
+<li><b>觸控</b>：餐點全部用手點，也沒有按過麥克風。</li>
+<li><b>語音＋觸控</b>：說的話有被聽懂，也用手加入、修改、刪除、復原，或按了「2 份」「對」這類快速回答。</li>
+<li><b>語音未成後改觸控</b>：按過麥克風，但沒有一句被聽懂，最後用手點完。</li>
+<li><b>文字模擬</b>：餐點全部打字輸入。打字後又用了其他方式，另列為「文字模擬＋其他」。兩者都不計入其他方式。</li>
+<li><b>舊紀錄</b>：改版前沒有分開記錄，無法確定方式，所以只保留、不計算平均。</li>
+<li><b>平均時間</b>：從第一次操作（按麥克風、點餐點或送出文字）到按下送出訂單，包含系統播報與確認。過程中語音因技術問題中斷的訂單不計入。</li>
+</ul></details>
+<h3>技術問題與沒有說話</h3>
+<div id="tech" class="figs plainfigs"></div>
+<p>麥克風權限、裝置或瀏覽器不支援、網路中斷等，不算辨識失敗，也不計入上面的百分比。「瀏覽器不支援」每次開啟分頁只記一次。</p>
+<h3>文字模擬</h3>
+<div id="typedStats" class="figs plainfigs"></div>
 <h2>語音紀錄</h2>
 <p>請聽受測者實際說的話，標記系統的判讀對不對。有錯卻直接執行的情況最需要注意。</p>
 <div class="row"><button id="csv">下載 CSV</button><button id="clear">清除全部紀錄</button><span id="note"></span></div>
-<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>系統在問</th><th>辨識到的文字</th><th>解析結果</th><th>判定</th><th>執行結果</th><th>信心</th><th>收音全長</th><th>說完到結果</th><th>解析</th><th>判讀對嗎？</th></tr></thead><tbody id="voice"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>輸入方式</th><th>系統在問</th><th>辨識到的文字</th><th>解析結果</th><th>判定</th><th>執行結果</th><th>信心</th><th>收音全長</th><th>說完到結果</th><th>解析</th><th>判讀對嗎？</th></tr></thead><tbody id="voice"></tbody></table></div>
 <h2>訂單紀錄</h2>
-<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>方式</th><th>內容</th><th>金額</th><th>花費時間</th><th>語音次數（成功）</th><th>觸控次數</th></tr></thead><tbody id="orders"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>方式</th><th>內容</th><th>金額</th><th>花費時間</th><th>語音句數（聽懂）</th><th>打字句數</th><th>用手點餐次數</th></tr></thead><tbody id="orders"></tbody></table></div>
 <h2>指令解析試驗</h2>
 <p>輸入一句話看系統怎麼解析（不含前後文），不會影響購物車，也不會留下紀錄。</p>
 <div class="row"><input id="text" value="一號餐一份，六號餐兩杯" size="28" aria-label="測試句"></div><pre id="out"></pre>
 <div class="row"><button id="auto">執行自動測試</button></div><pre id="autoOut" hidden></pre>
 </main>
-<script src="js/menu.js?v=2"></script><script src="js/config.js?v=2"></script><script src="js/zh-number.js?v=2"></script><script src="js/phrases.js?v=2"></script><script src="js/audio-manifest.js?v=2"></script><script src="js/speaker.js?v=2"></script><script src="js/parser.js?v=2"></script><script src="js/test-cases.js?v=2"></script><script src="js/log.js?v=2"></script><script src="js/test-page.js?v=2"></script>
+<script src="js/menu.js?v=3"></script><script src="js/config.js?v=3"></script><script src="js/zh-number.js?v=3"></script><script src="js/phrases.js?v=3"></script><script src="js/audio-manifest.js?v=3"></script><script src="js/speaker.js?v=3"></script><script src="js/parser.js?v=3"></script><script src="js/test-cases.js?v=3"></script><script src="js/log.js?v=3"></script><script src="js/stats.js?v=3"></script><script src="js/test-page.js?v=3"></script>
 </body>
 </html>

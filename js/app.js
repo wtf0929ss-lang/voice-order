@@ -1,6 +1,6 @@
 /* 點餐畫面：把收音、對話流程、購物車、播報、紀錄串起來。 */
 (function () {
-  const { MENU, config, phrases, parser, createCart, createDialogue, createWebSpeechRecognizer, createSpeaker, log } = window.VO;
+  const { MENU, config, phrases, parser, createCart, createDialogue, createWebSpeechRecognizer, createSpeaker, log, stats } = window.VO;
   const $ = (id) => document.getElementById(id);
   const dish = (code) => MENU.find((m) => m.code === code);
 
@@ -12,9 +12,8 @@
   const canListen = recognizer.supported();
 
   let voiceState = 'idle'; // idle | speaking | listening | wait | tap | off
-  let trial = newTrial();
+  let trial = stats.newTrial(); // 這張訂單是怎麼點的，定義見 js/stats.js
   let onAnswer = null;
-  function newTrial() { return { start: null, voice: 0, voiceOk: 0, talks: 0, touch: 0 }; }
   function touchStart() { if (!trial.start) trial.start = Date.now(); }
 
   /* ---------- 文字 ---------- */
@@ -127,7 +126,7 @@
   function askClear() {
     if (!cart.count()) return tell('您還沒有點餐。', { speech: [phrases.FIXED.empty] });
     ask({ title: '要把餐點全部取消嗎？', yes: '對，全部取消', no: '不要取消', speech: [phrases.FIXED.askClear] }, (yes) => {
-      if (yes) { cart.clear(); dialogue.forget(); tell('餐點已經全部取消。', { speech: [phrases.FIXED.cleared] }); } else tell('好的，餐點沒有更改。', { speech: [phrases.FIXED.kept] });
+      if (yes) { trial.touchEdits++; cart.clear(); dialogue.forget(); tell('餐點已經全部取消。', { speech: [phrases.FIXED.cleared] }); } else tell('好的，餐點沒有更改。', { speech: [phrases.FIXED.kept] });
     });
   }
   function goReview(say) {
@@ -141,7 +140,7 @@
   /* ---------- 觸控 ---------- */
   /* 顧客改用觸控時結束語音對話並關閉麥克風，避免錄到播報聲或旁人說話 */
   function touchEdit(ops) {
-    touchStart(); trial.touch++; endConversation(); speaker.unlock();
+    touchStart(); trial.touchEdits++; endConversation(); speaker.unlock();
     $('heard').textContent = '';
     const r = cart.apply(ops), d = dish(ops[0].code), now = cart.qty(d.code);
     if (!r.ok) return tell(`${d.name}最多只能點 ${r.max} ${d.unit}。`, { bad: true, speech: [phrases.tooMany(d)] });
@@ -152,10 +151,10 @@
     tell(`${added ? `已加入${d.name}，共 ${now} ${d.unit}` : now ? `${d.name}改成 ${now} ${d.unit}` : `${d.name}取消了`}，總共 ${money(cart.total())}`,
       { speech: [added && now === 1 ? phrases.item(d, 1) : now ? phrases.changed(d, now) : phrases.removed(d)] });
   }
-  $('checkout').onclick = () => { trial.touch++; endConversation(); goReview(); };
-  $('clear').onclick = () => { trial.touch++; endConversation(); clearMarks(); askClear(); };
+  $('checkout').onclick = () => { trial.navTaps++; endConversation(); goReview(); };
+  $('clear').onclick = () => { endConversation(); clearMarks(); askClear(); };
   $('undo').onclick = () => {
-    trial.touch++; endConversation(); clearMarks();
+    trial.touchEdits++; endConversation(); clearMarks();
     if (cart.undo()) {
       if (lastVoiceEdit) log.update(lastVoiceEdit, { undone: true });
       lastVoiceEdit = null; $('heard').textContent = '';
@@ -175,13 +174,14 @@
     $('orderNo').textContent = no; receipt($('doneLines')); $('doneTotal').textContent = money(cart.total());
     log.add({
       type: 'order', orderNo: no, total: cart.total(), items: cart.lines().map((l) => `${l.code}x${l.qty}`).join(' '),
-      durationMs: trial.start ? Date.now() - trial.start : null, voiceTries: trial.voice, voiceOk: trial.voiceOk, talks: trial.talks, touches: trial.touch,
+      durationMs: trial.start ? Date.now() - trial.start : null, method: stats.classify(trial), micTurns: trial.mic, micOk: trial.micOk, typedTurns: trial.typed, replyTaps: trial.replies,
+      touchEdits: trial.touchEdits, navTaps: trial.navTaps, talks: trial.talks, tech: trial.tech,
     });
     cart.reset(); show('done');
     speaker.speak([phrases.FIXED.done]);
   };
   $('again').onclick = () => {
-    speaker.stop(); cart.reset(); dialogue.reset(); dialogue.forget(); clearMarks(); lastVoiceEdit = null; trial = newTrial(); turns = 0; $('heard').textContent = ''; show('order');
+    speaker.stop(); cart.reset(); dialogue.reset(); dialogue.forget(); clearMarks(); lastVoiceEdit = null; trial = stats.newTrial(); turns = 0; $('heard').textContent = ''; show('order');
     $('message').textContent = canListen.ok ? IDLE_HINT : OFF[canListen.reason];
     $('voice').dataset.tone = '';
   };
@@ -273,10 +273,14 @@
       let denied = false;
       try { denied = (await navigator.permissions.query({ name: 'microphone' })).state === 'denied'; } catch (e) { /* 無法查詢 */ }
       if (me !== step || !active) return;
-      if (!denied) { silentErrors++; tapToTalk = true; paused = true; return setVoice('tap'); }
+      if (!denied) { silentErrors++; tapToTalk = true; paused = true;
+        log.add({ type: 'voice', source: recognizer.name, transcript: '', status: 'tech', reason: 'needs-tap', outcome: '改成每次按一下再回答，可繼續用語音', turn: ++turns });
+        return setVoice('tap');
+      }
     }
     const m = ERRORS[code] || '語音暫時不能用，請再試一次，或直接點圖片點餐。';
-    log.add({ type: 'voice', source: recognizer.name, transcript: '', status: 'error', reason: code, outcome: m, turn: ++turns });
+    log.add({ type: 'voice', source: recognizer.name, transcript: '', status: 'tech', reason: code, outcome: m, turn: ++turns });
+    trial.tech++;
     endConversation();
     tell(m, { bad: true });
   }
@@ -296,10 +300,13 @@
     if (turn.undoLast && lastVoiceEdit) log.update(lastVoiceEdit, { undone: true });
     const id = log.add({
       type: 'voice', source: input.source, transcript: input.transcript, alternatives: input.alternatives || [], confidence: input.confidence || null,
-      context, status: turn.status, parsed: turn.parsed, reason: turn.reason, outcome: turn.outcome, executed: turn.executed,
+      context, status: turn.status, sure: turn.sure, parsed: turn.parsed, reason: turn.reason, outcome: turn.outcome, executed: turn.executed,
       listenMs: input.listenMs ?? null, latencyMs: input.latencyMs ?? null, restarts: input.restarts || 0, parseMs, turn: ++turns,
     });
-    if (input.source !== 'button') { trial.voice++; if (!['unclear', 'unknown', 'empty'].includes(turn.status)) trial.voiceOk++; } else trial.touch++;
+    const understood = ['ok', 'confirm', 'choose'].includes(turn.status);
+    if (input.source === 'button') { if (input.transcript === '這樣就好') trial.navTaps++; else trial.replies++; }
+    else if (input.source === 'typed') { trial.typed++; if (understood) trial.typedOk++; }
+    else { trial.mic++; if (understood) trial.micOk++; }
     if (turn.executed) lastVoiceEdit = turn.undoLast ? null : id;
     $('heard').textContent = input.source === 'button' ? '' : `聽到：「${input.transcript}」`;
     deliver(turn);
@@ -341,5 +348,11 @@
 
   render();
   setVoice('idle');
-  if (!canListen.ok) $('message').textContent = OFF[canListen.reason];
+  if (!canListen.ok) {
+    $('message').textContent = OFF[canListen.reason];
+    // 同一個分頁只記一次，重新整理不重複計算
+    let seen = false;
+    try { seen = sessionStorage.getItem('voice-order-off') === '1'; sessionStorage.setItem('voice-order-off', '1'); } catch (e) { /* 無法判斷就照記 */ }
+    if (!seen) log.add({ type: 'voice', source: recognizer.name, transcript: '', status: 'tech', reason: canListen.reason, outcome: OFF[canListen.reason] });
+  }
 })();

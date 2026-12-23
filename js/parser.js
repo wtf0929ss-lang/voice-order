@@ -6,6 +6,8 @@
  *   confirm  看懂餐點，但有不確定之處，要顧客按「對」才執行
  *   unclear  不明確，不執行，請顧客重說
  *   unknown  說了菜單上沒有的編號，整句都不執行
+ *   unlisted 說了菜單上沒有的餐點，整句都不執行。item 是餐點名稱；
+ *            sure 為 true 表示確定是別的餐點（奶茶），false 表示只知道菜單上沒有，也可能是聽錯
  *   choose   說得太籠統（「我要飯」），要問是哪一種
  * ops 的 given 表示顧客有說數量；沒說時 qty 先填 1，由對話流程決定要不要問。
  */
@@ -14,7 +16,7 @@
   const NUM = '(?:\\d+|[零〇一二兩三四五六七八九十百千]+)';
   const LARGE_QTY = ((root.VO && root.VO.config) || (typeof require !== 'undefined' ? require('./config.js') : {})).largeQuantity || 10;
   const LARGE_REASON = '數量較多';
-  const NEAR_REASON = '名稱是簡稱或同音字';
+  const NEAR_REASONS = { short: '名稱是簡稱', sound: '名稱像是同音字' };
 
   function normalize(text) {
     return String(text || '')
@@ -22,7 +24,7 @@
       .replace(/[两俩倆]/g, '兩').replace(/号/g, '號').replace(/参/g, '參').replace(/单/g, '單')
       .replace(/个|個/g, '個').replace(/鸡|鷄/g, '雞').replace(/卤/g, '滷').replace(/饭/g, '飯')
       .replace(/面/g, '麵').replace(/红/g, '紅').replace(/减/g, '減').replace(/点/g, '點')
-      .replace(/删/g, '刪').replace(/来/g, '來').replace(/结|帐|账/g, (c) => (c === '结' ? '結' : '帳'))
+      .replace(/删/g, '刪').replace(/来/g, '來').replace(/汤/g, '湯').replace(/结|帐|账/g, (c) => (c === '结' ? '結' : '帳'))
       // 「號餐」常見的同音誤字；只在前面是數字時修正
       .replace(new RegExp(`(${NUM})\\s*(?:號\\s*[餐參蠶殘貪談]|好餐)`, 'g'), '$1號餐')
       .replace(/\s+/g, '')
@@ -30,8 +32,8 @@
   }
   /* 編號的同音字：只有後面接「號餐」才採用，而且一定先確認 */
   const NUM_SOUNDS = { 1: '醫衣依伊已以', 2: '而兒耳額餓', 3: '山傘', 4: '是事市士寺試似世', 5: '無武午舞吳屋', 6: '流留劉陸' };
-  /* 老人家常見的平翹舌、聲調混淆：聽成不存在的編號時，問是不是這個 */
-  const CONFUSED = { 10: 4, 7: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6 }; // 「是四號餐」常被寫成「十四號餐」
+  /* 「是四號餐」與「十四號餐」讀音幾乎相同，所以會問是不是四號。七號、十號等單純不存在的編號不推測 */
+  const CONFUSED = { 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6 };
 
   function buildLexer(menu) {
     const names = {};
@@ -39,6 +41,8 @@
     const near = {};
     menu.forEach((m) => (m.near || []).forEach((n) => { near[normalize(n)] = m.code; }));
     const groups = menu.groups || {};
+    // 菜單新增了清單裡的餐點時，以菜單為準
+    const unlisted = Object.fromEntries((menu.unlisted || []).map(normalize).filter((n) => !(n in names) && !(n in near)).map((n) => [n, true]));
     const longest = (o) => Object.keys(o).sort((a, b) => b.length - a.length).join('|') || '(?!)';
     const sounds = menu.filter((m) => m.sounds).map((m) => ({ code: m.code, re: new RegExp(`^${m.sounds.split(',').map((c) => `[${c}]`).join('')}`) }));
     const numSounds = Object.entries(NUM_SOUNDS).map(([code, c]) => ({ code: Number(code), re: new RegExp(`^[${c}]號[餐參蠶殘]`) }));
@@ -46,6 +50,8 @@
     // 順序即優先順序
     const rules = [
       ['CLEAR', /^(?:(?:全部|通通|統統|全都|所有)的?(?:餐點?|東西)?都?(?:取消|刪除|刪掉|不要|清空|清掉)了?|(?:取消|刪除|清空)(?:全部|所有)的?(?:餐點?|東西)?|清空(?:購物車)?)/],
+      ['UNLISTED', new RegExp(`^(?:${longest(unlisted)})`)],
+      ['MOD', /^(?:去冰|少冰|微冰|正常冰|無糖|微糖|半糖|少糖|全糖|常溫|冰的?|熱的?|溫的?|大[杯碗份]|小[杯碗份]|大|小)/],
       ['REJECT', /^(?:不是|還是|或者?|不要再|不要加|不用|不想|不能|別|先不|還沒|換|沒有(?!了)|除了|每|到|半|多少|什麼|幾)/],
       ['DONE', /^(?:我?點(?:好|完)了?|(?:就)?這樣就?(?:好|可以)了?|(?:就|先)這樣|就這些|這些就好|夠了|可以了|結帳|買單|算帳|送出(?:訂單)?|完成|沒有了)/],
       ['HAO', /^好了/],
@@ -61,7 +67,7 @@
       ['ADD', /^(?:我要|還要|再加|加點|再來|再要|再|加|來|要|點|給我)/],
       ['SEP', /^(?:[,,、.。;;!!??]|還有|另外|然後|以及|跟|和)/],
       ['BA', /^把/],
-      ['FILLER', /^(?:我|想|請|幫|麻煩|謝謝|那個|那|呃|嗯|啊|喔|哦|吧|了|的|好|欸|就|吃|喝|可以|這個|數量|老闆|小姐|先生|阿姨|你好|您好)/],
+      ['FILLER', /^(?:我|想|請|幫|麻煩|謝謝|那個|那|呃|嗯|啊|喔|哦|吧|了|的|好|欸|就|吃|喝|可以|這個|數量|老闆娘|老闆|小姐|先生|阿姨|今天|現在|順便|一樣|先|我們|有|賣|是|你好|您好)/],
       ['GROUP', new RegExp(`^(?:${longest(groups)})`)],
       ['NEAR', new RegExp(`^(?:${longest(near)})`)],
       ['BARE', new RegExp(`^(${NUM})`)],
@@ -76,10 +82,10 @@
           if (m) { hit = { type, text: m[0], n: m[1] ? num.parse(m[1]) : undefined }; break; }
         }
         // 同音字只在正常規則都看不懂時才採用
-        if ((!hit || hit.type === 'NEAR' || hit.type === 'BARE') && sound) hit = { type: 'NAME', text: sound.re.exec(s)[0], n: sound.code, near: true };
+        if ((!hit || ['NEAR', 'BARE', 'FILLER'].includes(hit.type)) && sound) hit = { type: 'NAME', text: sound.re.exec(s)[0], n: sound.code, near: 'sound' };
         if (!hit) hit = { type: 'OTHER', text: s[0] };
         if (hit.type === 'NAME' && !hit.near) hit.n = names[hit.text];
-        if (hit.type === 'NEAR') hit = { type: 'NAME', text: hit.text, n: near[hit.text], near: true };
+        if (hit.type === 'NEAR') hit = { type: 'NAME', text: hit.text, n: near[hit.text], near: 'short' };
         if (hit.type === 'GROUP') hit.codes = groups[hit.text];
         if (hit.type === 'QTYX') { hit.type = 'QTY'; hit.near = true; }
         s = s.slice(hit.text.length);
@@ -87,6 +93,36 @@
       }
       return out;
     };
+  }
+
+  /*
+   * 找出「菜單上沒有的餐點」。比對的是整個詞，不是詞裡剛好出現的菜單名稱：
+   *   奶茶、紅茶拿鐵        清單裡的其他餐點
+   *   玉米＋湯、控＋肉飯    看不懂的字接著餐點類別
+   *   翡翠＋紅茶            看不懂的字直接接在菜單名稱前面
+   *   雞腿飯＋糰、排骨＋某  後面的字會變成另一種食物
+   */
+  function findUnlisted(toks) {
+    const food = (t) => t && ['NAME', 'GROUP', 'UNLISTED'].includes(t.type);
+    const other = (t) => t && t.type === 'OTHER';
+    const join = (from, to) => toks.slice(from, to + 1).map((t) => t.text).join('');
+    let unsure = null;
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (!food(t)) continue;
+      let a = i; // 前面緊接著的、看不懂的字
+      while (other(toks[a - 1])) a--;
+      const before = i - a, next = toks[i + 1];
+      if (t.type === 'UNLISTED') {
+        if (toks[i - 1] && toks[i - 1].type === 'NAME' && (toks[i - 1].near || t.text.length === 1)) a = i - 1;
+        return { item: join(before > 4 ? i : a, i), sure: true };
+      }
+      if (next && next.type === 'GROUP') { unsure = unsure || join(before > 4 ? i : a, i + 1); continue; } // 「雞腿麵」類
+      if (before) { unsure = unsure || (before > 4 ? '' : join(a, i)); continue; }
+      // 「雞腿飯＋糰」：接著的字會變成另一種食物。其他多出來的字可能是雜音，仍會先確認
+      if (other(next) && (t.near === 'short' || (t.type === 'NAME' && /^[糰團堡捲卷排酥鍋餅丸麵線]/.test(next.text)))) unsure = unsure || join(i, i + 1);
+    }
+    return unsure === null ? null : { item: unsure, sure: false };
   }
 
   function createParser(menu) {
@@ -101,13 +137,17 @@
 
       if (!normalized) return fail('empty', '沒有內容');
       const all = lex(normalized);
-      const named = all.some((t) => t.type === 'ITEM' || t.type === 'NAME');
-      if (named) all.forEach((t) => { if (t.type === 'GROUP') t.type = 'OTHER'; });
+      const foreign = findUnlisted(all);
+      const notOnMenu = () => ({ ...base, status: 'unlisted', item: foreign.item, sure: foreign.sure, reasons: [`菜單上沒有「${foreign.item}」`] });
+      if (foreign && foreign.sure) return notOnMenu();
       const bad = all.find((t) => t.type === 'REJECT');
       if (bad) return unclear(`語意不明確：「${bad.text}」`);
+      if (foreign) return foreign.item ? notOnMenu() : unclear('聽不懂這個指令');
+      const named = all.some((t) => t.type === 'ITEM' || t.type === 'NAME');
+      if (named) all.forEach((t) => { if (t.type === 'GROUP') t.type = 'OTHER'; else if (t.type === 'MOD') t.type = 'OTHER'; });
 
-      const toks = all.filter((t) => t.type !== 'FILLER' && t.type !== 'OTHER');
-      const leftover = all.filter((t) => t.type === 'OTHER').map((t) => t.text).join('');
+      const toks = all.filter((t) => t.type !== 'FILLER' && t.type !== 'OTHER' && t.type !== 'MOD');
+      const leftover = all.filter((t) => t.type === 'OTHER' || t.type === 'MOD').map((t) => t.text).join('');
       const hasItem = toks.some((t) => t.type === 'ITEM' || t.type === 'NAME');
 
       // 整句指令
@@ -189,12 +229,12 @@
             const prev = toks[i - 1];
             if (cur && isItem(prev) && prev.type !== t.type) { // 「一號餐雞腿飯」
               if (cur.code !== t.n) return unclear('編號和餐點名稱不一致');
-              cur.near = cur.near && t.near;
+              cur.near = null; // 同時說了編號，名稱只是輔助
               break;
             }
             cur = {
               code: t.n, qty: pending, action: verb, explicit: pending !== null || verbFresh,
-              near: Boolean(t.near), inherited: verb !== 'ADD' && !verbFresh,
+              near: t.near || null, inherited: verb !== 'ADD' && !verbFresh,
               tight: Boolean(prev && prev.type === 'QTY' && prev.suffix),
             };
             if (!style) style = pending !== null ? 'prefix' : 'suffix';
@@ -241,7 +281,7 @@
         if (e.inherited && e.qty !== null) return unclear('分不清是要取消還是要加點');
         if (e.inherited) confirm.add('一次更改多種餐點');
         if (e.tight && e.qty === null) confirm.add('分不清數量屬於前面還是後面的餐點');
-        if (e.near) confirm.add(NEAR_REASON);
+        if (e.near) confirm.add(NEAR_REASONS[e.near]);
         if (e.qty >= LARGE_QTY) confirm.add(LARGE_REASON);
         ops.push({ action, code: e.code, qty: action === 'REMOVE' ? null : e.qty === null ? 1 : e.qty, given: e.qty !== null });
       }
@@ -268,9 +308,10 @@
     const key = (r) => JSON.stringify([r.intent, r.ops.map((o) => [o.action, o.code, o.qty]), r.checkout]);
     return function interpret({ transcript, alternatives = [], confidence = null, isFinal = true }) {
       const main = parse(transcript);
+      if (main.status === 'unlisted' && main.sure) return main; // 明確是別的餐點，不看其他候選
       const others = alternatives.filter((a) => a && a !== transcript).map(parse)
         .filter((r) => r.status === 'ok' && r.intent === 'edit');
-      if (['unclear', 'unknown', 'choose'].includes(main.status)) {
+      if (['unclear', 'unknown', 'choose', 'unlisted'].includes(main.status)) {
         const keys = new Set(others.map(key));
         if (keys.size === 1) return { ...others[0], status: 'confirm', reasons: ['採用第二順位的辨識結果', ...main.reasons] };
         return main;
@@ -281,6 +322,7 @@
       const rivals = alternatives.filter((x) => x && x !== transcript).map(parse)
         .filter((r) => r.intent === 'edit' && (r.status === 'ok' || r.reasons.every((x) => x === LARGE_REASON)));
       if (rivals.some((r) => key(r) !== key(main))) reasons.push('辨識引擎有兩種可能的結果');
+      if (alternatives.some((x) => { const r = parse(x); return r.status === 'unlisted' && r.sure; })) reasons.push('也可能是菜單上沒有的餐點');
       if (confidence > 0 && confidence < minConfidence) reasons.push('辨識信心偏低'); // 0 代表引擎沒有提供
       if (!isFinal) reasons.push('辨識未完整結束');
       return reasons.length ? { ...main, status: 'confirm', reasons } : main;
@@ -288,6 +330,6 @@
   }
 
   root.VO = root.VO || {};
-  root.VO.parser = { createParser, createInterpreter, normalize, NEAR_REASON };
+  root.VO.parser = { createParser, createInterpreter, normalize, NEAR_REASONS: Object.values(NEAR_REASONS) };
   if (typeof module !== 'undefined') module.exports = root.VO.parser;
 })(globalThis);
