@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>語音點餐</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <main id="order" class="screen">
@@ -29,8 +29,10 @@
     </button>
     <div class="say">
       <p id="heard"></p>
-      <p id="message" role="status" aria-live="polite">按一下綠色按鈕，說「一號餐兩份」</p>
+      <p id="message" role="status" aria-live="polite">按一下綠色按鈕，用說的就能點餐</p>
+      <div id="replies"></div>
     </div>
+    <button id="stop" hidden>停止語音</button>
     <button id="undo" class="plain" hidden>不對，復原</button>
     <button id="toCart"><span id="miniCount">0 份</span><strong id="miniTotal">$0</strong><span>看我的餐</span></button>
   </footer>
@@ -70,13 +72,17 @@
   </div>
 </dialog>
 
-<script src="js/menu.js"></script>
-<script src="js/zh-number.js"></script>
-<script src="js/parser.js"></script>
-<script src="js/cart.js"></script>
-<script src="js/recognizer.js"></script>
-<script src="js/speaker.js"></script>
-<script src="js/log.js"></script>
-<script src="js/app.js"></script>
+<script src="js/menu.js?v=2"></script>
+<script src="js/config.js?v=2"></script>
+<script src="js/zh-number.js?v=2"></script>
+<script src="js/phrases.js?v=2"></script>
+<script src="js/audio-manifest.js?v=2"></script>
+<script src="js/parser.js?v=2"></script>
+<script src="js/cart.js?v=2"></script>
+<script src="js/dialogue.js?v=2"></script>
+<script src="js/recognizer.js?v=2"></script>
+<script src="js/speaker.js?v=2"></script>
+<script src="js/log.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

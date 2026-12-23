@@ -27,22 +27,28 @@ td.t{font-size:17px;font-weight:700;min-width:9em}.mark{display:flex;gap:4px}.ma
   <label>環境噪音<select id="noise"><option value="">未填</option><option>安靜</option><option>一般</option><option>吵雜</option></select></label>
   <label>口音<select id="accent"><option value="">未填</option><option>標準國語</option><option>台灣國語</option><option>客家口音</option><option>外省口音</option><option>其他</option></select></label>
 </div>
+<h2>播報聲音</h2>
+<p>選好後，這台裝置的點餐畫面就會使用。請讓長輩一起聽，選最清楚的。</p>
+<div class="row"><label>使用哪一種聲音<select id="voiceMode"><option value="auto">自動選擇</option><option value="device">裝置內建的聲音</option><option value="recorded">預先錄製的聲音</option></select></label>
+<button id="hearIt">試聽一段</button><span id="voiceNow"></span></div>
+<p style="margin-top:14px">預先錄製的聲音目前用第一種。想換成其他三種，告訴開發人員重新產生即可。</p>
+<div class="row" id="samples"></div>
 <h2>統計</h2>
 <div class="row" style="margin-bottom:10px"><label>依環境噪音篩選<select id="fNoise"><option value="">全部</option><option>安靜</option><option>一般</option><option>吵雜</option></select></label>
 <label>依口音篩選<select id="fAccent"><option value="">全部</option><option>標準國語</option><option>台灣國語</option><option>客家口音</option><option>外省口音</option><option>其他</option></select></label></div>
 <div id="stats"></div>
-<p>「判讀正確率」只計算您在下方標記過的紀錄。打字測試的紀錄不計入統計。</p>
+<p>「判讀正確率」只計算您在下方標記過的紀錄。打字、快速回答按鈕、沒有說話的紀錄都不計入。</p>
 <h2>語音紀錄</h2>
 <p>請聽受測者實際說的話，標記系統的判讀對不對。有錯卻直接執行的情況最需要注意。</p>
 <div class="row"><button id="csv">下載 CSV</button><button id="clear">清除全部紀錄</button><span id="note"></span></div>
-<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>辨識到的文字</th><th>解析結果</th><th>判定</th><th>執行結果</th><th>信心</th><th>收音全長</th><th>說完到結果</th><th>解析</th><th>判讀對嗎？</th></tr></thead><tbody id="voice"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>系統在問</th><th>辨識到的文字</th><th>解析結果</th><th>判定</th><th>執行結果</th><th>信心</th><th>收音全長</th><th>說完到結果</th><th>解析</th><th>判讀對嗎？</th></tr></thead><tbody id="voice"></tbody></table></div>
 <h2>訂單紀錄</h2>
 <div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>方式</th><th>內容</th><th>金額</th><th>花費時間</th><th>語音次數（成功）</th><th>觸控次數</th></tr></thead><tbody id="orders"></tbody></table></div>
 <h2>指令解析試驗</h2>
-<p>輸入一句話看系統怎麼解析，不會影響購物車，也不會留下紀錄。</p>
+<p>輸入一句話看系統怎麼解析（不含前後文），不會影響購物車，也不會留下紀錄。</p>
 <div class="row"><input id="text" value="一號餐一份，六號餐兩杯" size="28" aria-label="測試句"></div><pre id="out"></pre>
 <div class="row"><button id="auto">執行自動測試</button></div><pre id="autoOut" hidden></pre>
 </main>
-<script src="js/menu.js"></script><script src="js/zh-number.js"></script><script src="js/parser.js"></script><script src="js/test-cases.js"></script><script src="js/log.js"></script><script src="js/test-page.js"></script>
+<script src="js/menu.js?v=2"></script><script src="js/config.js?v=2"></script><script src="js/zh-number.js?v=2"></script><script src="js/phrases.js?v=2"></script><script src="js/audio-manifest.js?v=2"></script><script src="js/speaker.js?v=2"></script><script src="js/parser.js?v=2"></script><script src="js/test-cases.js?v=2"></script><script src="js/log.js?v=2"></script><script src="js/test-page.js?v=2"></script>
 </body>
 </html>

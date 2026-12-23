@@ -24,6 +24,8 @@ assert.strictEqual(it({ transcript: '一號餐', alternatives: ['二號餐'] }).
 assert.strictEqual(it({ transcript: '十號餐', alternatives: ['四號餐'] }).status, 'confirm');
 assert.strictEqual(it({ transcript: '十號餐', alternatives: ['四號餐', '一號餐'] }).status, 'unknown');
 
+assert.strictEqual(it({ transcript: '四份雞腿飯', alternatives: ['十份雞腿飯'] }).status, 'confirm');
+
 const c = createCart(MENU);
 c.apply([{ action: 'ADD', code: 1, qty: 2 }, { action: 'ADD', code: 6, qty: 1 }]);
 assert.strictEqual(c.total(), 250);

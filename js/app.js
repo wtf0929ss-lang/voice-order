@@ -1,40 +1,25 @@
-/* 點餐畫面：把辨識、解析、購物車、播報、紀錄串起來。 */
+/* 點餐畫面：把收音、對話流程、購物車、播報、紀錄串起來。 */
 (function () {
-  const { MENU, zhNumber, parser, createCart, createWebSpeechRecognizer, createSpeaker, log } = window.VO;
+  const { MENU, config, phrases, parser, createCart, createDialogue, createWebSpeechRecognizer, createSpeaker, log } = window.VO;
   const $ = (id) => document.getElementById(id);
   const dish = (code) => MENU.find((m) => m.code === code);
 
   const cart = createCart(MENU);
-  const interpret = parser.createInterpreter(MENU);
+  const dialogue = createDialogue({ menu: MENU, cart });
   const recognizer = createWebSpeechRecognizer({ lang: 'zh-TW' }); // 要換引擎改這一行
   const speaker = createSpeaker({ lang: 'zh-TW' });
 
-  let voiceState = 'idle'; // idle | listening | wait | off
-  let fails = 0;
+  const canListen = recognizer.supported();
+
+  let voiceState = 'idle'; // idle | speaking | listening | wait | tap | off
   let trial = newTrial();
   let onAnswer = null;
-  function newTrial() { return { start: null, voice: 0, voiceOk: 0, touch: 0 }; }
+  function newTrial() { return { start: null, voice: 0, voiceOk: 0, talks: 0, touch: 0 }; }
   function touchStart() { if (!trial.start) trial.start = Date.now(); }
 
   /* ---------- 文字 ---------- */
   const money = (n) => `$${n}`;
-  const portion = (code, qty) => `${dish(code).name}${zhNumber.quantity(qty)}${dish(code).unit}`;
-  const totalSpeech = () => `目前總金額為${zhNumber.toChinese(cart.total())}元。`;
-  function opsText(ops, done) {
-    const groups = { ADD: [], DEC: [], SET: [], REMOVE: [] };
-    ops.forEach((o) => groups[o.action].push(o.action === 'REMOVE' ? dish(o.code).name : o.action === 'SET' ? `${dish(o.code).name}改成${zhNumber.quantity(o.qty)}${dish(o.code).unit}` : portion(o.code, o.qty)));
-    const verb = { ADD: '加入', DEC: '減少', SET: '將', REMOVE: '取消' };
-    return Object.keys(groups).filter((k) => groups[k].length).map((k) => (done ? '已' : '') + verb[k] + groups[k].join('、'));
-  }
-  function cartError(e) {
-    const d = dish(e.code);
-    return {
-      not_in_cart: `您沒有點${d.name}，餐點沒有更改。`,
-      too_few: `${d.name}目前只有${zhNumber.quantity(e.have || 0)}${d.unit}，餐點沒有更改。`,
-      too_many: `${d.name}最多只能點${zhNumber.toChinese(e.max || 0)}${d.unit}，餐點沒有更改。`,
-    }[e.error];
-  }
-  function tell(text, { bad = false, speech = text } = {}) {
+  function tell(text, { bad = false, speech = [text] } = {}) {
     $('message').textContent = text;
     $('voice').dataset.tone = bad ? 'bad' : '';
     speaker.speak(speech);
@@ -50,17 +35,18 @@
     const img = el('img'); img.src = m.image; img.alt = '';
     const no = el('span', 'no'); no.append(el('b', '', m.code), '號餐');
     const info = el('span', 'info'); info.append(el('span', 'name', m.name), el('span', 'price', money(m.price)));
+    const badge = el('span', 'badge'); badge.hidden = true;
     const have = el('span', 'have'); have.hidden = true;
-    b.append(img, no, info, have);
+    b.append(img, no, info, have, badge);
     b.onclick = () => touchEdit([{ action: 'ADD', code: m.code, qty: 1 }]);
     $('menu').append(b);
-    cards.set(m.code, have);
+    cards.set(m.code, { card: b, have, badge });
   });
 
   function render() {
     const lines = cart.lines(), focus = document.activeElement && document.activeElement.dataset.key;
     $('lines').replaceChildren(...lines.map((l) => {
-      const li = el('li');
+      const li = el('li'); li.dataset.code = l.code;
       const step = el('div', 'step');
       const btn = (text, label, key, ops, cls) => {
         const b = el('button', cls, text); b.setAttribute('aria-label', label); b.dataset.key = `${key}${l.code}`; b.onclick = () => touchEdit(ops); return b;
@@ -79,14 +65,37 @@
     $('empty').hidden = !none; $('clear').hidden = none; $('checkout').disabled = none;
     $('total').textContent = $('miniTotal').textContent = money(cart.total());
     $('miniCount').textContent = `共 ${cart.count()} 份`;
-    $('undo').hidden = !cart.canUndo();
-    MENU.forEach((m) => { const h = cards.get(m.code), q = cart.qty(m.code); h.hidden = !q; h.textContent = `已點 ${q}`; });
+    $('undo').hidden = active || !cart.canUndo();
+    MENU.forEach((m) => { const h = cards.get(m.code).have, q = cart.qty(m.code); h.hidden = !q; h.textContent = `已點 ${q}`; });
   }
   cart.onChange(render);
   /* 清單較長時，捲到剛更改的那一項（只捲清單，不捲整頁） */
   function reveal(ops) {
     const b = document.querySelector(`[data-key="inc${ops[ops.length - 1].code}"]`), box = $('lines');
     if (b && box.scrollHeight > box.clientHeight) { const li = b.closest('li'); box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top; }
+  }
+
+  /* 在餐點圖片與購物車上標出剛才更改或正在詢問的餐點 */
+  let markTimer = null;
+  function clearMarks() {
+    clearTimeout(markTimer);
+    cards.forEach(({ card, badge }) => { card.classList.remove('added', 'asking', 'removed'); badge.hidden = true; });
+    document.querySelectorAll('#lines .changed').forEach((li) => li.classList.remove('changed'));
+  }
+  function mark(list) {
+    clearMarks();
+    list.forEach(({ code, kind, qty }) => {
+      const { card, badge } = cards.get(code);
+      card.classList.add(kind); badge.hidden = false;
+      badge.textContent = kind === 'asking' ? '這個嗎？' : kind === 'removed' ? '已取消' : qty ? `＋${qty} ${dish(code).unit}` : `共 ${cart.qty(code)} ${dish(code).unit}`;
+      const li = document.querySelector(`#lines li[data-code="${code}"]`);
+      if (li && kind === 'added') li.classList.add('changed');
+    });
+    if (list.length) {
+      const c = cards.get(list[list.length - 1].code).card, box = c.getBoundingClientRect(), bottom = $('voice').getBoundingClientRect().top;
+      if (box.top < 0 || box.bottom > bottom) window.scrollTo({ top: Math.max(0, window.scrollY + box.top - 20), behavior: 'smooth' });
+      if (list[0].kind !== 'asking') markTimer = setTimeout(clearMarks, 4000);
+    }
   }
 
   function show(id) {
@@ -107,7 +116,7 @@
     $('askYes').textContent = yes; $('askNo').textContent = no;
     onAnswer = answer;
     $('ask').showModal();
-    speaker.speak(speech || title);
+    speaker.speak(speech || [title]);
   }
   function answered(v) { const f = onAnswer; onAnswer = null; $('ask').close(); speaker.stop(); if (f) f(v); }
   $('askYes').onclick = () => answered(true);
@@ -115,47 +124,45 @@
   $('ask').addEventListener('cancel', (e) => { e.preventDefault(); answered(false); });
 
   /* ---------- 共用動作 ---------- */
-  function askClear(done = () => {}) {
-    if (!cart.count()) { tell('您還沒有點餐。'); return done('購物車是空的'); }
-    ask({ title: '要把餐點全部取消嗎？', yes: '對，全部取消', no: '不要取消' }, (yes) => {
-      if (yes) { cart.clear(); tell('餐點已經全部取消。'); } else tell('好的，餐點沒有更改。');
-      done(yes ? '已清空' : '顧客選擇不清空');
+  function askClear() {
+    if (!cart.count()) return tell('您還沒有點餐。', { speech: [phrases.FIXED.empty] });
+    ask({ title: '要把餐點全部取消嗎？', yes: '對，全部取消', no: '不要取消', speech: [phrases.FIXED.askClear] }, (yes) => {
+      if (yes) { cart.clear(); dialogue.forget(); tell('餐點已經全部取消。', { speech: [phrases.FIXED.cleared] }); } else tell('好的，餐點沒有更改。', { speech: [phrases.FIXED.kept] });
     });
   }
-  function goReview() {
-    if (!cart.count()) { tell('您還沒有點餐，請先選擇餐點。', { bad: true }); return false; }
-    recognizer.abort(); setVoice('idle');
+  function goReview(say) {
+    if (!cart.count()) return tell('您還沒有點餐，請先選擇餐點。', { bad: true, speech: [phrases.FIXED.empty] });
+    clearMarks();
     receipt($('reviewLines')); $('reviewTotal').textContent = money(cart.total());
     show('review');
-    speaker.speak(`請確認您的餐點及金額，總共${zhNumber.toChinese(cart.total())}元。確認後即可送出訂單。`);
-    return true;
+    speaker.speak(say || [phrases.FIXED.review, phrases.total(cart.total()), phrases.FIXED.submit]);
   }
 
   /* ---------- 觸控 ---------- */
-  function cancelListening() { // 觸控時停止收音，避免播報聲被錄進去
-    if (voiceState === 'listening' || voiceState === 'wait') { recognizer.abort(); setVoice('idle'); }
-  }
+  /* 顧客改用觸控時結束語音對話並關閉麥克風，避免錄到播報聲或旁人說話 */
   function touchEdit(ops) {
-    touchStart(); trial.touch++; cancelListening(); speaker.unlock();
+    touchStart(); trial.touch++; endConversation(); speaker.unlock();
     $('heard').textContent = '';
-    const r = cart.apply(ops);
-    if (!r.ok) return tell(cartError(r), { bad: true });
+    const r = cart.apply(ops), d = dish(ops[0].code), now = cart.qty(d.code);
+    if (!r.ok) return tell(`${d.name}最多只能點 ${r.max} ${d.unit}。`, { bad: true, speech: [phrases.tooMany(d)] });
+    lastVoiceEdit = null;
+    mark([{ code: d.code, kind: now ? 'added' : 'removed', qty: ops[0].action === 'ADD' ? 1 : null }]);
     reveal(ops);
-    const s = opsText(ops, true).join('，');
-    tell(`${s}，總共 ${money(cart.total())}`, { speech: `${s}，${totalSpeech()}` });
+    const added = ops[0].action === 'ADD';
+    tell(`${added ? `已加入${d.name}，共 ${now} ${d.unit}` : now ? `${d.name}改成 ${now} ${d.unit}` : `${d.name}取消了`}，總共 ${money(cart.total())}`,
+      { speech: [added && now === 1 ? phrases.item(d, 1) : now ? phrases.changed(d, now) : phrases.removed(d)] });
   }
-  $('checkout').onclick = () => { trial.touch++; goReview(); };
-  $('clear').onclick = () => { trial.touch++; cancelListening(); askClear(); };
+  $('checkout').onclick = () => { trial.touch++; endConversation(); goReview(); };
+  $('clear').onclick = () => { trial.touch++; endConversation(); clearMarks(); askClear(); };
   $('undo').onclick = () => {
-    trial.touch++; cancelListening();
+    trial.touch++; endConversation(); clearMarks();
     if (cart.undo()) {
-      const rows = log.all(), last = rows.filter((e) => e.type === 'voice').pop();
-      if (last && last.id === lastVoiceEdit) log.update(last.id, { undone: true });
+      if (lastVoiceEdit) log.update(lastVoiceEdit, { undone: true });
       lastVoiceEdit = null; $('heard').textContent = '';
-      tell('已經復原上一個動作。', { speech: `已經復原，${totalSpeech()}` });
+      tell('已經復原上一個動作。', { speech: [phrases.FIXED.restored] });
     }
   };
-  $('back').onclick = () => { speaker.stop(); show('order'); tell('可以繼續點餐或修改。'); };
+  $('back').onclick = () => { speaker.stop(); show('order'); tell('可以繼續點餐或修改。', { speech: [] }); };
   $('toCart').onclick = () => $('cart').scrollIntoView({ behavior: 'smooth' });
   $('sound').onclick = () => {
     const on = $('sound').getAttribute('aria-pressed') !== 'true';
@@ -168,116 +175,158 @@
     $('orderNo').textContent = no; receipt($('doneLines')); $('doneTotal').textContent = money(cart.total());
     log.add({
       type: 'order', orderNo: no, total: cart.total(), items: cart.lines().map((l) => `${l.code}x${l.qty}`).join(' '),
-      durationMs: trial.start ? Date.now() - trial.start : null, voiceTries: trial.voice, voiceOk: trial.voiceOk, touches: trial.touch,
+      durationMs: trial.start ? Date.now() - trial.start : null, voiceTries: trial.voice, voiceOk: trial.voiceOk, talks: trial.talks, touches: trial.touch,
     });
     cart.reset(); show('done');
-    speaker.speak(`點餐完成，您的號碼是${[...no].map((d) => zhNumber.toChinese(Number(d))).join('')}號，謝謝您。`);
+    speaker.speak([phrases.FIXED.done]);
   };
   $('again').onclick = () => {
-    speaker.stop(); cart.reset(); trial = newTrial(); fails = 0; $('heard').textContent = ''; show('order');
-    $('message').textContent = canListen.ok ? '按一下綠色按鈕，說「一號餐兩份」' : OFF[canListen.reason];
+    speaker.stop(); cart.reset(); dialogue.reset(); dialogue.forget(); clearMarks(); lastVoiceEdit = null; trial = newTrial(); turns = 0; $('heard').textContent = ''; show('order');
+    $('message').textContent = canListen.ok ? IDLE_HINT : OFF[canListen.reason];
     $('voice').dataset.tone = '';
   };
 
-  /* ---------- 語音 ---------- */
+  /* ---------- 語音對話 ---------- */
   let lastVoiceEdit = null;
+  const IDLE_HINT = '按一下綠色按鈕，用說的就能點餐';
   const OFF = { unsupported: '這個瀏覽器不能用語音，請直接點圖片點餐', insecure: '需要 https 網址才能用語音，請直接點圖片點餐' };
-  const canListen = recognizer.supported();
-  function setVoice(s) {
-    voiceState = canListen.ok ? s : 'off';
-    $('voice').dataset.state = voiceState;
-    $('micText').textContent = { idle: '按這裡說話', listening: '正在聽，請說', wait: '請稍等', off: '請用手點餐' }[voiceState];
-    $('mic').disabled = voiceState === 'off';
-  }
   const ERRORS = {
     'not-allowed': '沒有開啟麥克風權限，請直接點圖片點餐。',
     'service-not-allowed': '這台裝置沒有開啟語音辨識，請直接點圖片點餐。',
     'audio-capture': '找不到麥克風，請直接點圖片點餐。',
     network: '網路不通，暫時不能用語音，請直接點圖片點餐。',
-    'no-speech': '沒有聽到聲音，請按按鈕再說一次。',
     'language-not-supported': '這台裝置不支援國語辨識，請直接點圖片點餐。',
   };
-  function voiceFailed(message) {
-    fails++;
-    if (fails >= 2 && !message.includes('點圖片')) message += '也可以直接點圖片點餐。';
-    tell(message, { bad: true });
+  let active = false;     // 是否在對話中
+  let paused = false;     // 裝置不讓系統自動開麥克風，等顧客按一下再回答
+  let tapToTalk = false;  // 同上，之後每回合都請顧客按一下
+  let step = 0;           // 每進一步就加一，用來作廢過期的非同步動作
+  let spoken = '';        // 最近一次播報內容，用來過濾錄到自己的聲音
+  let turns = 0, silentErrors = 0;
+
+  function setVoice(state) {
+    voiceState = canListen.ok ? state : 'off';
+    $('voice').dataset.state = voiceState; $('voice').dataset.active = active;
+    $('micText').textContent = { idle: '按這裡說話', speaking: '按一下馬上說', listening: '正在聽，請說', wait: '請稍等', tap: '按這裡回答', off: '請用手點餐' }[voiceState];
+    $('mic').disabled = voiceState === 'off';
+    $('stop').hidden = !active;
+    $('undo').hidden = active || !cart.canUndo();
+  }
+  function setReplies(list) {
+    $('replies').replaceChildren(...list.map((r) => {
+      const b = el('button', '', r.label);
+      b.onclick = () => { touchStart(); recognizer.abort(); speaker.stop(); hear({ transcript: r.text, source: 'button' }); };
+      return b;
+    }));
+  }
+
+  /* 把對話流程的一個回合呈現出來：畫面、播報，然後繼續收音或結束 */
+  function deliver(turn) {
+    const me = ++step;
+    $('message').textContent = turn.show;
+    $('voice').dataset.tone = ['unclear', 'unknown', 'empty'].includes(turn.status) ? 'bad' : '';
+    setReplies(turn.replies);
+    mark(turn.flash);
+    if (turn.executed && turn.flash.length) reveal(turn.flash);
+    if (turn.review) { endConversation(); goReview(turn.say); return; }
+    spoken = turn.say.join('');
+    if (turn.end) active = false;
+    setVoice(active ? 'speaking' : 'idle');
+    speaker.speak(turn.say).then((finished) => {
+      if (me !== step || !finished || !active) return;
+      if (tapToTalk) { paused = true; return setVoice('tap'); }
+      setTimeout(() => { if (me === step && active) listen(); }, speaker.isEnabled() ? config.echoGapMs : 0);
+    });
+  }
+
+  function listen(byTap) {
+    const me = ++step;
+    paused = false;
+    setVoice('wait'); $('heard').textContent = '';
+    recognizer.start({
+      onListening() { if (me === step) { silentErrors = 0; setVoice('listening'); } },
+      onInterim(t) { if (me === step) $('heard').textContent = `聽到：「${t}」`; },
+      onResult(r) {
+        if (me !== step) return;
+        if (isEcho(r)) {
+          log.add({ type: 'voice', source: recognizer.name, transcript: r.transcript, status: 'echo', reason: '像是系統自己的播報聲', outcome: '忽略，繼續收音', turn: ++turns });
+          return listen();
+        }
+        hear({ ...r, source: recognizer.name });
+      },
+      onError(code) {
+        if (me !== step) return;
+        if (code === 'no-speech') {
+          const t = dialogue.silence();
+          log.add({ type: 'voice', source: recognizer.name, transcript: '', status: t.status, reason: t.reason, outcome: t.outcome, turn: ++turns });
+          return deliver(t);
+        }
+        voiceError(code, byTap);
+      },
+    }, { waitMs: dialogue.waitMs, noSpeechMs: config.noSpeechMs, maxMs: config.maxListenMs });
+  }
+
+  async function voiceError(code, byTap) {
+    const me = step;
+    // iPhone 等裝置可能只准在按下按鈕時開麥克風：改成每次按一下再回答，對話內容保留
+    if (['not-allowed', 'service-not-allowed', 'start-failed'].includes(code) && !byTap && silentErrors === 0) {
+      let denied = false;
+      try { denied = (await navigator.permissions.query({ name: 'microphone' })).state === 'denied'; } catch (e) { /* 無法查詢 */ }
+      if (me !== step || !active) return;
+      if (!denied) { silentErrors++; tapToTalk = true; paused = true; return setVoice('tap'); }
+    }
+    const m = ERRORS[code] || '語音暫時不能用，請再試一次，或直接點圖片點餐。';
+    log.add({ type: 'voice', source: recognizer.name, transcript: '', status: 'error', reason: code, outcome: m, turn: ++turns });
+    endConversation();
+    tell(m, { bad: true });
+  }
+
+  /* 錄到系統自己的聲音：剛開麥克風就有聲音，而且內容就是剛才播報的一段 */
+  function isEcho(r) {
+    const a = parser.normalize(r.transcript).replace(/[^\u4e00-\u9fff\d]/g, ''), b = parser.normalize(spoken).replace(/[^\u4e00-\u9fff\d]/g, '');
+    return a.length >= 3 && r.firstMs !== null && r.firstMs < 700 && b.includes(a);
+  }
+
+  /* 收到一句話（語音、快速回答按鈕或打字），交給對話流程 */
+  function hear(input) {
+    const t0 = performance.now();
+    const context = dialogue.context();
+    const turn = dialogue.hear(input);
+    const parseMs = Math.round((performance.now() - t0) * 100) / 100;
+    if (turn.undoLast && lastVoiceEdit) log.update(lastVoiceEdit, { undone: true });
+    const id = log.add({
+      type: 'voice', source: input.source, transcript: input.transcript, alternatives: input.alternatives || [], confidence: input.confidence || null,
+      context, status: turn.status, parsed: turn.parsed, reason: turn.reason, outcome: turn.outcome, executed: turn.executed,
+      listenMs: input.listenMs ?? null, latencyMs: input.latencyMs ?? null, restarts: input.restarts || 0, parseMs, turn: ++turns,
+    });
+    if (input.source !== 'button') { trial.voice++; if (!['unclear', 'unknown', 'empty'].includes(turn.status)) trial.voiceOk++; } else trial.touch++;
+    if (turn.executed) lastVoiceEdit = turn.undoLast ? null : id;
+    $('heard').textContent = input.source === 'button' ? '' : `聽到：「${input.transcript}」`;
+    deliver(turn);
+  }
+
+  /* 結束對話並關閉麥克風，已點的餐點保留 */
+  function endConversation() {
+    step++; active = false; paused = false;
+    recognizer.abort(); speaker.stop(); dialogue.reset();
+    setReplies([]); setVoice('idle');
   }
 
   $('mic').onclick = () => {
-    if (voiceState === 'listening') { setVoice('wait'); recognizer.stop(); return; }
-    if (voiceState !== 'idle') return;
-    touchStart(); trial.voice++;
     speaker.unlock();
-    const wasSpeaking = speaker.isSpeaking();
-    speaker.stop(); // 先停止播報再收音，避免錄到自己的聲音
-    setVoice('wait'); $('heard').textContent = ''; $('message').textContent = '準備中，請稍等'; $('voice').dataset.tone = '';
-    const pressedAt = trial;
-    setTimeout(() => {
-      if (voiceState !== 'wait' || trial !== pressedAt || $('order').hidden) return setVoice('idle');
-      recognizer.start({
-        onListening() { if (voiceState === 'wait') { setVoice('listening'); $('message').textContent = '請說餐點編號和份數'; } },
-        onInterim(t) { $('heard').textContent = `聽到：「${t}」`; },
-        onResult(r) { setVoice('idle'); handleSpeech({ ...r, source: recognizer.name }); },
-        onError(code) {
-          setVoice('idle');
-          const m = ERRORS[code] || '語音暫時不能用，請再試一次，或直接點圖片點餐。';
-          log.add({ type: 'voice', source: recognizer.name, transcript: '', status: 'error', reason: code, outcome: m });
-          voiceFailed(m);
-        },
-      });
-    }, wasSpeaking ? 350 : 0);
+    if (voiceState === 'listening') { setVoice('wait'); return recognizer.stop(); }      // 我說完了
+    if (voiceState === 'speaking' || paused) { speaker.stop(); return listen(true); }     // 不等播完，直接說
+    if (voiceState !== 'idle') return;
+    touchStart(); clearMarks(); trial.talks++;
+    active = true; silentErrors = 0; $('heard').textContent = '';
+    deliver(dialogue.start());
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelListening(); speaker.stop(); } });
-
-  function handleSpeech(input) {
-    const t0 = performance.now();
-    const r = interpret(input);
-    const parseMs = Math.round((performance.now() - t0) * 100) / 100;
-    $('heard').textContent = `聽到：「${input.transcript}」`;
-    const id = log.add({
-      type: 'voice', source: input.source, transcript: input.transcript, alternatives: input.alternatives || [],
-      confidence: input.confidence || null, status: r.status, parsed: describe(r), reason: r.reasons.join('；'),
-      listenMs: input.listenMs ?? null, latencyMs: input.latencyMs ?? null, parseMs, outcome: '等待顧客確認',
-    });
-    const outcome = (text, ok) => { log.update(id, { outcome: text, executed: Boolean(ok) }); if (ok) { trial.voiceOk++; fails = 0; } };
-
-    const execute = () => {
-      const res = cart.apply(r.ops);
-      if (!res.ok) { const m = cartError(res); outcome(m, false); return voiceFailed(m); }
-      lastVoiceEdit = id; reveal(r.ops);
-      const s = opsText(r.ops, true).join('，');
-      outcome(s, true);
-      if (r.checkout && cart.count()) return goReview();
-      tell(`${s}，總共 ${money(cart.total())}`, { speech: `${s}，${totalSpeech()}` });
-    };
-
-    if (r.status === 'unknown') {
-      const codes = MENU.map((m) => m.code);
-      outcome('編號不存在', false);
-      return voiceFailed(`${r.reasons[0]}，請說${zhNumber.toChinese(Math.min(...codes))}號到${zhNumber.toChinese(Math.max(...codes))}號。`);
-    }
-    if (r.status === 'unclear' || r.status === 'empty') {
-      outcome('請顧客重說', false);
-      return voiceFailed(r.reasons[0] === '沒有說餐點編號' ? '請連同餐點編號一起說，例如「一號餐兩份」。' : '聽不清楚您要點什麼，請再說一次，例如「一號餐兩份」。');
-    }
-    if (r.intent === 'clear') return askClear((o) => outcome(o, o === '已清空'));
-    if (r.intent === 'checkout') { const ok = goReview(); return outcome(ok ? '進入訂單確認' : '購物車是空的', ok); }
-    if (r.status === 'confirm') {
-      const list = opsText(r.ops, false);
-      return ask({ title: '請問是這樣嗎？', heard: `聽到：「${input.transcript}」`, list, yes: '對', no: '不對，重說', speech: `請問是${list.join('，')}嗎？` }, (yes) => {
-        if (yes) return execute();
-        outcome('顧客回答不對', false);
-        voiceFailed('好的，沒有更改。請按按鈕再說一次。');
-      });
-    }
-    execute();
-  }
-  function describe(r) {
-    if (r.intent === 'clear') return '全部取消';
-    if (r.intent === 'checkout') return '點好了';
-    const v = { ADD: '加', DEC: '減', SET: '改成', REMOVE: '取消' };
-    return r.ops.map((o) => `${o.code}號${v[o.action]}${o.qty ?? ''}`).concat(r.checkout ? '點好了' : []).join('、');
-  }
+  $('stop').onclick = () => {
+    endConversation(); clearMarks(); $('heard').textContent = '';
+    $('message').textContent = cart.count() ? '語音已停止。點好了請按「點好了」，要繼續說請按綠色按鈕' : '語音已停止。可以直接點圖片，或按綠色按鈕再說';
+    $('voice').dataset.tone = '';
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (active) $('stop').onclick(); speaker.stop(); } });
 
   /* ---------- 測試模式：index.html?test=1 可用打字代替說話 ---------- */
   if (new URLSearchParams(location.search).has('test')) {
@@ -285,12 +334,12 @@
     $('simulate').onsubmit = (e) => {
       e.preventDefault();
       const t = $('simText').value.trim(); if (!t) return;
-      cancelListening(); touchStart(); trial.voice++; $('simText').value = '';
-      handleSpeech({ transcript: t, source: 'typed' });
+      recognizer.abort(); speaker.unlock(); touchStart(); $('simText').value = '';
+      hear({ transcript: t, source: 'typed' });
     };
   }
 
+  render();
   setVoice('idle');
   if (!canListen.ok) $('message').textContent = OFF[canListen.reason];
-  render();
 })();
