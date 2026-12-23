@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>語音點餐</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="order" class="screen">
+  <header>
+    <h1>想吃什麼？</h1>
+    <button id="sound" class="plain" aria-pressed="true">語音播報：開</button>
+  </header>
+  <div class="body">
+    <section id="menu" aria-label="餐點"></section>
+    <section id="cart" aria-label="我點的餐">
+      <div class="cartHead"><h2>我點的餐</h2><button id="clear" class="plain">全部取消</button></div>
+      <ul id="lines"></ul>
+      <p id="empty">還沒有點餐</p>
+      <div class="sum"><span>總共</span><strong id="total">$0</strong></div>
+      <button id="checkout" class="go">點好了</button>
+    </section>
+  </div>
+  <footer id="voice" data-state="idle">
+    <button id="mic">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <span id="micText">按這裡說話</span>
+    </button>
+    <div class="say">
+      <p id="heard"></p>
+      <p id="message" role="status" aria-live="polite">按一下綠色按鈕，說「一號餐兩份」</p>
+    </div>
+    <button id="undo" class="plain" hidden>不對，復原</button>
+    <button id="toCart"><span id="miniCount">0 份</span><strong id="miniTotal">$0</strong><span>看我的餐</span></button>
+  </footer>
+  <form id="simulate" hidden>
+    <label for="simText">測試模式：輸入文字代替說話</label>
+    <input id="simText" autocomplete="off"><button class="plain">送出文字</button>
+  </form>
+</main>
+
+<main id="review" class="screen page" hidden>
+  <h1>請確認您的餐點</h1>
+  <ul id="reviewLines" class="receipt"></ul>
+  <div class="sum"><span>總共</span><strong id="reviewTotal"></strong></div>
+  <div class="actions">
+    <button id="back" class="plain">回去修改</button>
+    <button id="submit" class="go">確認，送出訂單</button>
+  </div>
+</main>
+
+<main id="done" class="screen page" hidden>
+  <h1>點餐完成，謝謝您</h1>
+  <p class="label">您的號碼</p>
+  <p id="orderNo"></p>
+  <ul id="doneLines" class="receipt"></ul>
+  <div class="sum"><span>總共</span><strong id="doneTotal"></strong></div>
+  <p class="note">這是測試用的模擬訂單，不會真的出餐。</p>
+  <div class="actions"><button id="again" class="go">重新點餐</button></div>
+</main>
+
+<dialog id="ask" aria-labelledby="askTitle">
+  <p id="askHeard"></p>
+  <h2 id="askTitle"></h2>
+  <ul id="askList"></ul>
+  <div class="actions">
+    <button id="askNo" class="plain"></button>
+    <button id="askYes" class="go"></button>
+  </div>
+</dialog>
+
+<script src="js/menu.js"></script>
+<script src="js/zh-number.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/cart.js"></script>
+<script src="js/recognizer.js"></script>
+<script src="js/speaker.js"></script>
+<script src="js/log.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

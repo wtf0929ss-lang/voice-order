@@ -1,0 +1,102 @@
+:root { --ink:#111; --paper:#fff; --line:#111; --sun:#ffcf33; --go:#00603a; --stop:#b80f1f; --soft:#f1f1ee; }
+* { box-sizing:border-box; min-width:0; }
+[hidden] { display:none !important; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; background:var(--paper); color:var(--ink); font:700 22px/1.35 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+h1,h2,p,ul { margin:0; padding:0; } ul { list-style:none; }
+button { font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+button:focus-visible, input:focus-visible { outline:5px solid #0b57d0; outline-offset:3px; }
+.plain, .go { min-height:60px; padding:8px 22px; border-radius:14px; border:3px solid var(--line); background:#fff; white-space:nowrap; }
+.go { background:var(--go); border-color:var(--go); color:#fff; font-size:28px; min-height:72px; }
+.go:disabled { background:#e2e2de; border-color:#e2e2de; color:#5a5a5a; cursor:default; }
+button:active { transform:translateY(2px); }
+
+#order { min-height:100dvh; display:flex; flex-direction:column; }
+header { background:var(--sun); display:flex; justify-content:space-between; align-items:center; padding:8px 20px; }
+header h1 { font-size:34px; line-height:1.2; }
+header .plain { min-height:52px; font-size:20px; padding:4px 16px; }
+.body { flex:1; display:grid; grid-template-columns:minmax(0,1fr) 340px; }
+#menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:14px; }
+
+.dish { position:relative; display:flex; flex-direction:column; padding:0; border:3px solid var(--line); border-radius:18px; overflow:hidden; background:#fff; text-align:left; }
+.dish img { width:100%; flex:1 1 130px; height:130px; min-height:110px; object-fit:cover; display:block; }
+.dish .no { position:absolute; left:0; top:0; background:var(--ink); color:#fff; font-size:24px; line-height:1; padding:6px 14px 9px 10px; border-bottom-right-radius:18px; }
+.dish .no b { font-size:46px; margin-right:4px; }
+.dish .info { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 10px; padding:8px 14px 10px; }
+.dish .name { font-size:30px; } .dish .price { font-size:28px; }
+.dish .have { position:absolute; right:8px; top:8px; background:var(--go); color:#fff; border:3px solid #fff; border-radius:99px; padding:3px 14px; font-size:22px; }
+
+#cart { background:var(--soft); padding:10px 16px 14px; display:flex; flex-direction:column; gap:10px; border-left:3px solid var(--line); }
+.cartHead { display:flex; justify-content:space-between; align-items:center; min-height:56px; } #cart h2 { font-size:28px; }
+#clear { min-height:52px; padding:4px 14px; font-size:20px; }
+#lines { display:flex; flex-direction:column; gap:8px; }
+#lines li { background:#fff; border-radius:12px; padding:8px 10px; display:grid; grid-template-columns:1fr auto; gap:4px 8px; align-items:center; }
+#lines .n { font-size:24px; } #lines .s { font-size:24px; text-align:right; }
+.step { display:flex; align-items:center; gap:8px; }
+.step button { width:52px; height:52px; border-radius:12px; border:3px solid var(--line); background:#fff; font-size:32px; line-height:1; padding:0; }
+.step output { min-width:40px; text-align:center; font-size:30px; }
+#lines .del { height:52px; border:0; background:none; color:var(--stop); text-decoration:underline; text-underline-offset:5px; padding:0 8px; }
+#empty { padding:24px 0; font-size:24px; color:#444; }
+.sum { display:flex; justify-content:space-between; align-items:baseline; font-size:28px; margin-top:auto; border-top:3px solid var(--line); padding-top:6px; }
+.sum strong { font-size:44px; line-height:1.1; }
+
+#voice { position:sticky; bottom:0; z-index:2; background:var(--ink); color:#fff; display:flex; align-items:center; gap:18px; padding:12px 16px; }
+#mic { flex:none; display:flex; align-items:center; gap:12px; min-height:104px; min-width:270px; padding:10px 24px; border-radius:22px; border:4px solid #fff; background:#008a50; color:#fff; font-size:30px; }
+#mic svg { width:52px; height:52px; fill:currentColor; flex:none; }
+.say { flex:1; } #message { font-size:27px; } #heard { font-size:22px; color:var(--sun); overflow-wrap:anywhere; }
+#voice .plain { color:var(--ink); }
+#toCart { display:none; }
+#voice[data-state=listening] #mic { background:var(--stop); animation:pulse 1.2s infinite; }
+#voice[data-state=wait] #mic { background:#4a4a4a; }
+#voice[data-state=off] #mic { background:#4a4a4a; border-color:#8a8a8a; }
+#voice[data-tone=bad] #message { color:#ffd9d9; }
+@keyframes pulse { 0% { box-shadow:0 0 0 0 #ff8a94; } 100% { box-shadow:0 0 0 22px #ff8a9400; } }
+@media (prefers-reduced-motion:reduce) { #voice[data-state=listening] #mic { animation:none; box-shadow:0 0 0 8px #ff8a94; } }
+
+#simulate { background:#ddeaff; padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:18px; }
+#simulate input { flex:1 1 200px; font:inherit; font-size:22px; padding:10px; border:2px solid var(--line); border-radius:8px; }
+
+.page { max-width:760px; margin:0 auto; padding:32px 20px; min-height:100dvh; display:flex; flex-direction:column; gap:20px; }
+.page h1 { font-size:42px; line-height:1.2; } .page .sum { margin:0; font-size:34px; } .page .sum strong { font-size:60px; }
+.receipt li { display:grid; grid-template-columns:1fr auto 110px; gap:14px; padding:14px 0; font-size:30px; border-bottom:2px solid #bbb; align-items:baseline; }
+.receipt li span:last-child { text-align:right; }
+.actions { display:flex; flex-wrap:wrap; gap:16px; }
+.actions button { flex:1 1 200px; min-height:84px; font-size:28px; white-space:normal; } .actions .go { flex-grow:2; }
+#done { text-align:center; } #done .receipt { text-align:left; }
+.label { font-size:28px; }
+#orderNo { font-size:120px; line-height:1; background:var(--sun); padding:20px; border-radius:22px; }
+.note { font-size:20px; font-weight:500; }
+dialog { border:0; border-radius:24px; padding:28px; width:min(620px,calc(100vw - 24px)); color:var(--ink); }
+dialog::backdrop { background:#000b; }
+dialog h2 { font-size:36px; line-height:1.25; margin:6px 0 12px; }
+#askHeard { font-size:24px; font-weight:500; } #askList { font-size:34px; margin-bottom:22px; }
+#askList li { padding:8px 14px; background:var(--sun); border-radius:12px; margin-bottom:8px; }
+
+/* 橫式平板：餐點與「點好了」固定在畫面內，只有已點清單會捲動 */
+@media (min-width:900px) and (orientation:landscape) and (min-height:680px) {
+  #order { height:100dvh; } .body { min-height:0; } #cart, #menu { min-height:0; }
+  #menu { grid-template-rows:repeat(2,minmax(0,1fr)); } .dish { min-height:0; } .dish img { min-height:0; }
+  #lines { overflow-y:auto; min-height:0; flex:0 1 auto; } #lines li { flex:none; }
+  .sum, #cart button { flex:none; }
+}
+@media (max-width:899px), (orientation:portrait) {
+  .body { display:block; }
+  #menu { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #cart { border-left:0; border-top:3px solid var(--line); scroll-margin-top:0; }
+  #voice { flex-wrap:wrap; gap:10px; }
+  .say { order:-1; flex:1 1 60%; } #undo { order:-1; }
+  #mic { flex:1 1 auto; min-width:0; min-height:88px; justify-content:center; }
+  #toCart { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:88px; padding:4px 18px; border-radius:22px; border:4px solid #fff; background:#fff; color:var(--ink); font-size:18px; line-height:1.2; }
+  #toCart strong { font-size:28px; }
+}
+@media (min-width:900px) and (orientation:portrait) { .dish img { height:270px; flex:none; } #mic { font-size:40px; min-height:120px; } #message { font-size:34px; } }
+@media (max-width:520px) {
+  .dish .have { top:62px; font-size:20px; }
+  header h1 { font-size:28px; } header .plain { font-size:18px; padding:4px 12px; }
+  #menu { gap:10px; padding:10px; }
+  .dish .name { font-size:26px; } .dish .price { font-size:24px; } .dish .no b { font-size:38px; } .dish .no { font-size:20px; } .dish img { height:110px; min-height:0; flex:none; }
+  #message { font-size:22px; } #heard { font-size:19px; } #voice { padding:10px; } #voice .plain { padding:6px 12px; font-size:19px; min-height:52px; }
+  #mic { font-size:25px; padding:8px 10px; min-height:80px; } #mic svg { width:40px; height:40px; } #toCart { min-height:80px; padding:4px 12px; }
+  .page h1 { font-size:34px; } .receipt li { font-size:24px; grid-template-columns:1fr auto 76px; gap:8px; } #orderNo { font-size:88px; }
+  dialog { padding:20px; } dialog h2 { font-size:30px; } #askList { font-size:28px; }
+}

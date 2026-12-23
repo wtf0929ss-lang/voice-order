@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>語音點餐測試紀錄</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:#111;background:#fff}
+header{background:#111;color:#fff;padding:18px 24px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline}header h1{margin:0;font-size:28px}header a{color:#ffcf33}
+main{padding:20px 24px 60px;max-width:1500px;margin:auto}h2{font-size:22px;margin:32px 0 8px}p{margin:4px 0 10px;max-width:46em}
+button,input,select{font:inherit;padding:9px 14px;border:2px solid #111;border-radius:8px;background:#fff;color:#111}button{cursor:pointer;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.row label{display:grid;gap:2px;font-size:14px}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));background:#ffcf33;padding:8px}#stats div{padding:10px 12px}#stats b{display:block;font-size:30px;line-height:1.15}#stats span{font-size:14px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #bbb;vertical-align:top}th{white-space:nowrap;border-bottom:2px solid #111}
+td.t{font-size:17px;font-weight:700;min-width:9em}.mark{display:flex;gap:4px}.mark button{padding:4px 9px;border-width:1px;white-space:nowrap}.mark button[aria-pressed=true]{background:#111;color:#fff}
+.bad{color:#b80f1f;font-weight:700}.good{color:#00603a;font-weight:700}pre{white-space:pre-wrap;background:#f1f1ee;padding:12px;margin:8px 0}
+</style>
+</head>
+<body>
+<header><h1>測試紀錄</h1><a href="index.html">開啟點餐畫面</a><a href="index.html?test=1">開啟點餐畫面（可打字測試）</a></header>
+<main>
+<h2>這次的測試條件</h2>
+<p>換人或換環境前先填好，之後的紀錄會自動帶上這些標籤。請用代號，不要填姓名。</p>
+<div class="row" id="cond">
+  <label>受測者代號<input id="subject" placeholder="A01" size="8"></label>
+  <label>年齡層<select id="age"><option value="">未填</option><option>未滿 60</option><option>60–69</option><option>70–79</option><option>80 以上</option></select></label>
+  <label>環境噪音<select id="noise"><option value="">未填</option><option>安靜</option><option>一般</option><option>吵雜</option></select></label>
+  <label>口音<select id="accent"><option value="">未填</option><option>標準國語</option><option>台灣國語</option><option>客家口音</option><option>外省口音</option><option>其他</option></select></label>
+</div>
+<h2>統計</h2>
+<div class="row" style="margin-bottom:10px"><label>依環境噪音篩選<select id="fNoise"><option value="">全部</option><option>安靜</option><option>一般</option><option>吵雜</option></select></label>
+<label>依口音篩選<select id="fAccent"><option value="">全部</option><option>標準國語</option><option>台灣國語</option><option>客家口音</option><option>外省口音</option><option>其他</option></select></label></div>
+<div id="stats"></div>
+<p>「判讀正確率」只計算您在下方標記過的紀錄。打字測試的紀錄不計入統計。</p>
+<h2>語音紀錄</h2>
+<p>請聽受測者實際說的話，標記系統的判讀對不對。有錯卻直接執行的情況最需要注意。</p>
+<div class="row"><button id="csv">下載 CSV</button><button id="clear">清除全部紀錄</button><span id="note"></span></div>
+<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>辨識到的文字</th><th>解析結果</th><th>判定</th><th>執行結果</th><th>信心</th><th>收音全長</th><th>說完到結果</th><th>解析</th><th>判讀對嗎？</th></tr></thead><tbody id="voice"></tbody></table></div>
+<h2>訂單紀錄</h2>
+<div class="scroll"><table><thead><tr><th>時間</th><th>條件</th><th>方式</th><th>內容</th><th>金額</th><th>花費時間</th><th>語音次數（成功）</th><th>觸控次數</th></tr></thead><tbody id="orders"></tbody></table></div>
+<h2>指令解析試驗</h2>
+<p>輸入一句話看系統怎麼解析，不會影響購物車，也不會留下紀錄。</p>
+<div class="row"><input id="text" value="一號餐一份，六號餐兩杯" size="28" aria-label="測試句"></div><pre id="out"></pre>
+<div class="row"><button id="auto">執行自動測試</button></div><pre id="autoOut" hidden></pre>
+</main>
+<script src="js/menu.js"></script><script src="js/zh-number.js"></script><script src="js/parser.js"></script><script src="js/test-cases.js"></script><script src="js/log.js"></script><script src="js/test-page.js"></script>
+</body>
+</html>
